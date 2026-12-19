@@ -1,6 +1,1 @@
-{
-  "name": "Cadence",
-  "description": "Minimalist luxury daily activity tracker, hourly planner, weekly and monthly targets with reminders and progress charts.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
+
