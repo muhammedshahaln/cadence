@@ -1,0 +1,194 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidCategory(category) {
+      return category in ['FOCUS', 'WELLNESS', 'STRATEGY', 'PERSONAL', 'RITUAL'];
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidUserPrefs(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.dailyGoalHours is int && data.dailyGoalHours >= 1 && data.dailyGoalHours <= 24 &&
+             data.dayStartHour is int && data.dayStartHour >= 0 && data.dayStartHour <= 12 &&
+             data.dayEndHour is int && data.dayEndHour >= 13 && data.dayEndHour <= 23 &&
+             data.dayEndHour > data.dayStartHour &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivity(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.notes is string && data.notes.size() <= 400 &&
+             isValidDateKey(data.dateKey) &&
+             data.hour is int && data.hour >= 0 && data.hour <= 23 &&
+             data.minute is int && data.minute >= 0 && data.minute <= 59 &&
+             data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 480 &&
+             isValidCategory(data.category) &&
+             data.completed is bool &&
+             data.reminderEnabled is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTarget(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.horizon in ['WEEKLY', 'MONTHLY'] &&
+             data.periodKey is string && data.periodKey.size() >= 4 && data.periodKey.size() <= 16 &&
+             isValidCategory(data.category) &&
+             data.progressCurrent is int && data.progressCurrent >= 0 && data.progressCurrent <= 100000 &&
+             data.progressGoal is int && data.progressGoal >= 1 && data.progressGoal <= 100000 &&
+             data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+             data.completed is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReminder(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.note is string && data.note.size() <= 250 &&
+             data.hour is int && data.hour >= 0 && data.hour <= 23 &&
+             data.minute is int && data.minute >= 0 && data.minute <= 59 &&
+             data.enabled is bool &&
+             data.repeatDays is list && data.repeatDays.size() <= 7 &&
+             (data.repeatDays.size() == 0 || data.repeatDays[0] is string) &&
+             data.linkedDateKey is string &&
+             (data.linkedDateKey == '' || isValidDateKey(data.linkedDateKey)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'dailyGoalHours', 'dayStartHour', 'dayEndHour', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'dailyGoalHours', 'dayStartHour', 'dayEndHour', 'createdAt', 'updatedAt']) &&
+                       isValidUserPrefs(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserPrefs(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['dailyGoalHours', 'dayStartHour', 'dayEndHour', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /activities/{activityId} {
+        allow get: if isOwner(userId) && isValidId(activityId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(activityId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'notes', 'dateKey', 'hour', 'minute', 'durationMinutes', 'category', 'completed', 'reminderEnabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'notes', 'dateKey', 'hour', 'minute', 'durationMinutes', 'category', 'completed', 'reminderEnabled', 'createdAt', 'updatedAt']) &&
+                         isValidActivity(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(activityId) &&
+                         isValidActivity(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['reminderEnabled', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'dateKey', 'hour', 'minute', 'durationMinutes', 'category', 'completed', 'reminderEnabled', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(activityId);
+      }
+
+      match /targets/{targetId} {
+        allow get: if isOwner(userId) && isValidId(targetId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(targetId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'description', 'horizon', 'periodKey', 'category', 'progressCurrent', 'progressGoal', 'unit', 'completed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'description', 'horizon', 'periodKey', 'category', 'progressCurrent', 'progressGoal', 'unit', 'completed', 'createdAt', 'updatedAt']) &&
+                         isValidTarget(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(targetId) &&
+                         isValidTarget(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['progressCurrent', 'completed', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'horizon', 'periodKey', 'category', 'progressCurrent', 'progressGoal', 'unit', 'completed', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(targetId);
+      }
+
+      match /reminders/{reminderId} {
+        allow get: if isOwner(userId) && isValidId(reminderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(reminderId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'note', 'hour', 'minute', 'enabled', 'repeatDays', 'linkedDateKey', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'note', 'hour', 'minute', 'enabled', 'repeatDays', 'linkedDateKey', 'createdAt', 'updatedAt']) &&
+                         isValidReminder(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(reminderId) &&
+                         isValidReminder(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'note', 'hour', 'minute', 'enabled', 'repeatDays', 'linkedDateKey', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(reminderId);
+      }
+    }
+  }
+}
