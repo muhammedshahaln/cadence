@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Cadence</string>
+    <string name="brand_wordmark">CADENCE</string>
+    <string name="auth_tagline">Plan every hour with quiet clarity.\nAnchor your week. Shape your month.</string>
+    <string name="auth_google_cta">Continue with Google</string>
+    <string name="auth_footnote">Private, encrypted cloud sync across your devices.</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_targets">Targets</string>
+    <string name="nav_progress">Progress</string>
+    <string name="nav_reminders">Rituals</string>
+    <string name="notification_channel_name">Cadence Reminders</string>
+    <string name="notification_channel_desc">Gentle hourly activity and daily ritual reminders</string>
+    <string name="sign_out">Sign out</string>
+    <string name="error_generic">Unable to sync right now. Please try again.</string>
+</resources>
